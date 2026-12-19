@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Autonomous Path Navigator</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; font-family: system-ui, sans-serif; }
+    #hud {
+      position: fixed; top: 16px; left: 16px;
+      background: rgba(15, 23, 42, 0.85); color: #e2e8f0;
+      padding: 14px 18px; border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      min-width: 220px; backdrop-filter: blur(6px);
+    }
+    #hud h3 { margin: 0 0 8px 0; font-size: 14px; color: #38bdf8; letter-spacing: 0.5px; }
+    .row { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
+    .val { font-weight: 600; color: #f8fafc; }
+    #status { color: #22d3ee; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h3>Autonomous Path Navigator</h3>
+    <div class="row"><span>Durum:</span><span class="val" id="status">SÜZÜLÜYOR</span></div>
+    <div class="row"><span>Hız:</span><span class="val" id="speed">0.0 m/s</span></div>
+    <div class="row"><span>Yakın İnsan:</span><span class="val" id="crowd">0</span></div>
+    <div class="row"><span>Çarpışma:</span><span class="val" id="collisions">0</span></div>
+    <div class="row"><span>İlerleme:</span><span class="val" id="progress">0 m</span></div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // Sahne ve Kamera
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x161b22);
+    scene.fog = new THREE.Fog(0x161b22, 25, 75);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 150);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Işıklar
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    dirLight.position.set(10, 25, 10);
+    scene.add(dirLight);
+
+    // İstiklal Caddesi (Zemin ve Yan Duvarlar/Binalar)
+    const roadWidth = 12;
+    const roadGeo = new THREE.PlaneGeometry(roadWidth, 400);
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.9 });
+    const road = new THREE.Mesh(roadGeo, roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.position.z = -150;
+    scene.add(road);
+
+    // Orta kılavuz çizgisi (Tramvay rayı hissi)
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
+    [-0.55, 0.55].forEach(offset => {
+      const rail = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 400), railMat);
+      rail.rotation.x = -Math.PI / 2;
+      rail.position.set(offset, 0.01, -150);
+      scene.add(rail);
+    });
+
+    // Yan duvarlar (binalar)
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+    [-roadWidth / 2 - 0.5, roadWidth / 2 + 0.5].forEach(x => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 6, 400), wallMat);
+      wall.position.set(x, 3, -150);
+      scene.add(wall);
+    });
+
+    // Robot Modeli
+    const robot = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.5, 0.7, 24),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.4, roughness: 0.3 })
+    );
+    body.position.y = 0.35;
+    robot.add(body);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.25, 0.32),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+    );
+    head.position.set(0, 0.85, -0.1);
+    robot.add(head);
+
+    scene.add(robot);
+
+    // Robot state (sürekli/analog hız vektörü)
+    const robotState = {
+      pos: new THREE.Vector3(0, 0, 0),
+      vel: new THREE.Vector3(0, 0, -2.5),
+      targetSpeed: 3.2,
+      collisions: 0
+    };
+
+    // Yayalar (Basit insan modelleri)
+    const people = [];
+    const personColors = [0xf87171, 0xfbbf24, 0xa78bfa, 0x34d399, 0xf472b6, 0x94a3b8];
+
+    function createPerson(zPos) {
+      const group = new THREE.Group();
+      const color = personColors[Math.floor(Math.random() * personColors.length)];
+      const torso = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.24, 0.7, 6, 12),
+        new THREE.MeshStandardMaterial({ color })
+      );
+      torso.position.y = 0.8;
+      group.add(torso);
+
+      const pHead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a })
+      );
+      pHead.position.y = 1.5;
+      group.add(pHead);
+
+      const x = (Math.random() - 0.5) * (roadWidth - 2.0);
+      group.position.set(x, 0, zPos);
+      scene.add(group);
+
+      // Rastgele hız ve yön (karşıdan gelen, aynı yöne giden, hafif çapraz)
+      const dirZ = Math.random() < 0.75 ? 1 : -1;
+      const vz = dirZ * (0.9 + Math.random() * 1.4);
+      const vx = (Math.random() - 0.5) * 0.7;
+
+      return { mesh: group, vel: new THREE.Vector3(vx, 0, vz), hitCooldown: 0 };
+    }
+
+    for (let i = 0; i < 38; i++) {
+      people.push(createPerson(-8 - Math.random() * 75));
+    }
+
+   // Tesla FSD Tarzı Kalın Parlayan Rota Şeridi
+    let pathMesh = null;
+    const pathMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.85
+    });
+
+    // Yapay Potansiyel Alanı (APF / Social Force) tabanlı sürekli kaçınma kuvveti
+    function computeSteering(pos, vel, dtSim = 0) {
+      // İleri gitme isteği (Hedef: -Z yönü)
+      let fx = -pos.x * 0.18; // Hafifçe merkeze dönme eğilimi
+      let fz = -robotState.targetSpeed;
+
+      let nearCount = 0;
+      let danger = false;
+
+      for (const p of people) {
+        const px = p.mesh.position.x + p.vel.x * dtSim;
+        const pz = p.mesh.position.z + p.vel.z * dtSim;
+
+        const dx = pos.x - px;
+        const dz = pos.z - pz;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 6.0) nearCount++;
+
+        if (dist < 3.6 && dist > 0.01) {
+          // Çok yakınsa güçlü itme kuvveti (çapraz süzülme)
+          const strength = Math.pow((3.6 - dist) / 3.6, 2) * 14.0;
+          fx += (dx / dist) * strength;
+          fz += (dz / dist) * strength * 0.5;
+          if (dist < 1.9) danger = true;
+        }
+      }
+
+      // Duvarlardan kaçınma
+      const wallMargin = roadWidth / 2 - 1.1;
+      if (pos.x > wallMargin) fx -= (pos.x - wallMargin) * 8;
+      if (pos.x < -wallMargin) fx += (-wallMargin - pos.x) * 8;
+
+      return { fx, fz, nearCount, danger };
+    }
+
+    // --- FastAPI WebSocket Bağlantısı ---
+    let wsConnected = false;
+    let latestAction = { vx: 0, vz: -2.5, near_count: 0, danger: false };
+    const ws = new WebSocket('ws://localhost:8001/ws/navigate');
+
+    ws.onopen = () => {
+      wsConnected = true;
+      console.log('FastAPI WebSocket bağlandı!');
+    };
+    ws.onmessage = (event) => {
+      latestAction = JSON.parse(event.data);
+    };
+    ws.onclose = () => {
+      wsConnected = false;
+      console.log('WebSocket bağlantısı kesildi, yerel kontrole dönülüyor.');
+    };
+
+    // HUD referansları
+    const hudStatus = document.getElementById('status');
+    const hudSpeed = document.getElementById('speed');
+    const hudCrowd = document.getElementById('crowd');
+    const hudCollisions = document.getElementById('collisions');
+    const hudProgress = document.getElementById('progress');
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // 1. Yayaları hareket ettir
+      for (const p of people) {
+        p.mesh.position.addScaledVector(p.vel, dt);
+        if (Math.abs(p.mesh.position.x) > roadWidth / 2 - 0.8) p.vel.x *= -1;
+        if (p.hitCooldown > 0) p.hitCooldown -= dt;
+
+        // Çarpışma kontrolü
+        const dist = robotState.pos.distanceTo(p.mesh.position);
+        if (dist < 0.85 && p.hitCooldown <= 0) {
+          robotState.collisions++;
+          p.hitCooldown = 1.5;
+        }
+
+        // Robotun arkasında kalanları tekrar öne ışınla (sonsuz cadde)
+        if (p.mesh.position.z > robotState.pos.z + 10) {
+          p.mesh.position.z = robotState.pos.z - 65 - Math.random() * 20;
+          p.mesh.position.x = (Math.random() - 0.5) * (roadWidth - 2.0);
+        }
+      }
+
+      // 2. Robotun sürekli (analog) hareketini Python (FastAPI) veya yerel algoritmadan al
+      let steer;
+      if (wsConnected && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          robot: { x: robotState.pos.x, z: robotState.pos.z },
+          people: people.map(p => ({
+            x: p.mesh.position.x,
+            z: p.mesh.position.z,
+            vx: p.vel.x,
+            vz: p.vel.z
+          })),
+          road_width: roadWidth
+        }));
+        steer = {
+          fx: latestAction.vx,
+          fz: latestAction.vz,
+          nearCount: latestAction.near_count,
+          danger: latestAction.danger
+        };
+      } else {
+        steer = computeSteering(robotState.pos, robotState.vel, 0);
+      }
+
+      const desiredVel = new THREE.Vector3(steer.fx, 0, steer.fz);
+      if (desiredVel.length() > robotState.targetSpeed) {
+        desiredVel.setLength(robotState.targetSpeed);
+      }
+
+      // Yumuşak ivmelenme (analog his)
+      robotState.vel.lerp(desiredVel, 5.0 * dt);
+      robotState.pos.addScaledVector(robotState.vel, dt);
+
+      // Robot pozisyon ve yönünü güncelle
+      robot.position.copy(robotState.pos);
+      if (robotState.vel.length() > 0.1) {
+        const angle = Math.atan2(robotState.vel.x, robotState.vel.z);
+        robot.rotation.y = angle + Math.PI;
+      }
+
+      // 3. Dinamik Tesla FSD Rota Çizgisini (önümüzdeki 3 saniye) hesapla
+      const curvePoints = [];
+      let simPos = robotState.pos.clone();
+      let simVel = robotState.vel.clone();
+      const simDt = 0.15;
+
+      for (let step = 0; step < 22; step++) {
+        curvePoints.push(new THREE.Vector3(simPos.x, 0.08, simPos.z));
+        const s = computeSteering(simPos, simVel, step * simDt);
+        const dv = new THREE.Vector3(s.fx, 0, s.fz);
+        if (dv.length() > robotState.targetSpeed) dv.setLength(robotState.targetSpeed);
+        simVel.lerp(dv, 0.35);
+        simPos.addScaledVector(simVel, simDt);
+      }
+      // Eski şeridi temizle ve yeni kalın 3D şeridi çiz
+      if (pathMesh) {
+        scene.remove(pathMesh);
+        pathMesh.geometry.dispose();
+      }
+      if (curvePoints.length > 1) {
+        const curve = new THREE.CatmullRomCurve3(curvePoints);
+        const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.14, 6, false);
+        pathMesh = new THREE.Mesh(tubeGeo, pathMat);
+        scene.add(pathMesh);
+      }
+      pathMat.color.setHex(steer.danger ? 0xf43f5e : 0x22d3ee);
+
+      // 4. Sabit Third-Person (Arka-Üst) Kamera
+      camera.position.set(robotState.pos.x * 0.6, 7.2, robotState.pos.z + 10.5);
+      camera.lookAt(robotState.pos.x * 0.4, 0.8, robotState.pos.z - 8);
+
+      // 5. HUD güncelle
+      const spd = robotState.vel.length();
+      hudStatus.textContent = steer.danger ? 'KAÇINIYOR' : (spd < 0.6 ? 'BEKLİYOR' : 'SÜZÜLÜYOR');
+      hudStatus.style.color = steer.danger ? '#f43f5e' : '#22d3ee';
+      hudSpeed.textContent = `${spd.toFixed(1)} m/s`;
+      hudCrowd.textContent = steer.nearCount;
+      hudCollisions.textContent = robotState.collisions;
+      hudProgress.textContent = `${Math.abs(robotState.pos.z).toFixed(0)} m`;
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
