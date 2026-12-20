@@ -270,6 +270,13 @@
       robotState.vel.lerp(desiredVel, 5.0 * dt);
       robotState.pos.addScaledVector(robotState.vel, dt);
 
+      // Fiziksel duvar sınırı (robot duvarın dışına çıkamasın)
+      const limitX = roadWidth / 2 - 0.7;
+      if (robotState.pos.x > limitX || robotState.pos.x < -limitX) {
+        robotState.pos.x = Math.max(-limitX, Math.min(limitX, robotState.pos.x));
+        robotState.vel.x = 0;
+      }
+
       // Robot pozisyon ve yönünü güncelle
       robot.position.copy(robotState.pos);
       if (robotState.vel.length() > 0.1) {
@@ -277,19 +284,19 @@
         robot.rotation.y = angle + Math.PI;
       }
 
-      // 3. Dinamik Tesla FSD Rota Çizgisini (önümüzdeki 3 saniye) hesapla
+     // 3. Gerçek PPO Hız Vektörüne Göre Kısa Öngörü Çizgisi (1.5 saniye)
       const curvePoints = [];
       let simPos = robotState.pos.clone();
-      let simVel = robotState.vel.clone();
-      const simDt = 0.15;
-
-      for (let step = 0; step < 22; step++) {
+      const activeVel = new THREE.Vector3(steer.fx, 0, steer.fz);
+      if (activeVel.length() > robotState.targetSpeed) {
+        activeVel.setLength(robotState.targetSpeed);
+      }
+      const simDt = 0.12;
+      for (let step = 0; step < 12; step++) {
         curvePoints.push(new THREE.Vector3(simPos.x, 0.08, simPos.z));
-        const s = computeSteering(simPos, simVel, step * simDt);
-        const dv = new THREE.Vector3(s.fx, 0, s.fz);
-        if (dv.length() > robotState.targetSpeed) dv.setLength(robotState.targetSpeed);
-        simVel.lerp(dv, 0.35);
-        simPos.addScaledVector(simVel, simDt);
+        simPos.addScaledVector(activeVel, simDt);
+        // Duvar sınırını öngörüde de uygula
+        simPos.x = Math.max(-limitX, Math.min(limitX, simPos.x));
       }
       // Eski şeridi temizle ve yeni kalın 3D şeridi çiz
       if (pathMesh) {

@@ -14,7 +14,7 @@ if __name__ == "__main__":
     )
 
     print("RL (PPO) eğitimi başlıyor...")
-    model.learn(total_timesteps=150_000)
+    model.learn(total_timesteps=400_000)
 
     model.save("ppo_navigator")
     print("Eğitim tamamlandı! Model 'ppo_navigator.zip' olarak kaydedildi.")

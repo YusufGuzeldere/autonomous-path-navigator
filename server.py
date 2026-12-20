@@ -15,7 +15,7 @@ app.add_middleware(
 
 # Eğittiğimiz RL (PPO) modelini yükle
 model = PPO.load("ppo_navigator")
-K_NEAREST = 5
+K_NEAREST = 8
 MAX_SPEED = 3.0
 
 
