@@ -266,8 +266,8 @@
         desiredVel.setLength(robotState.targetSpeed);
       }
 
-      // Yumuşak ivmelenme (analog his)
-      robotState.vel.lerp(desiredVel, 5.0 * dt);
+      // Daha akıcı, süzülen (smooth) ivmelenme
+      robotState.vel.lerp(desiredVel, 2.2 * dt);
       robotState.pos.addScaledVector(robotState.vel, dt);
 
       // Fiziksel duvar sınırı (robot duvarın dışına çıkamasın)
@@ -287,17 +287,23 @@
      // 3. Gerçek PPO Hız Vektörüne Göre Kısa Öngörü Çizgisi (1.5 saniye)
       const curvePoints = [];
       let simPos = robotState.pos.clone();
-      const activeVel = new THREE.Vector3(steer.fx, 0, steer.fz);
-      if (activeVel.length() > robotState.targetSpeed) {
-        activeVel.setLength(robotState.targetSpeed);
-      }
-      const simDt = 0.12;
-      for (let step = 0; step < 12; step++) {
+      let simVel = new THREE.Vector3(steer.fx, 0, steer.fz);
+      if (simVel.length() > robotState.targetSpeed) simVel.setLength(robotState.targetSpeed);
+      const simDt = 0.14;
+
+      for (let step = 0; step < 14; step++) {
         curvePoints.push(new THREE.Vector3(simPos.x, 0.08, simPos.z));
-        simPos.addScaledVector(activeVel, simDt);
-        // Duvar sınırını öngörüde de uygula
+        if (step > 0) {
+          // Önümüzdeki adımlarda engellere göre yumuşakça kıvrıl (S çizme)
+          const s = computeSteering(simPos, simVel, step * simDt);
+          const dv = new THREE.Vector3(s.fx, 0, s.fz);
+          if (dv.length() > robotState.targetSpeed) dv.setLength(robotState.targetSpeed);
+          simVel.lerp(dv, 0.42);
+        }
+        simPos.addScaledVector(simVel, simDt);
         simPos.x = Math.max(-limitX, Math.min(limitX, simPos.x));
       }
+      
       // Eski şeridi temizle ve yeni kalın 3D şeridi çiz
       if (pathMesh) {
         scene.remove(pathMesh);

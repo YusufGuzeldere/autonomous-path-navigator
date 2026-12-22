@@ -35,6 +35,7 @@ class CrowdNavEnv(gym.Env):
         self.steps = 0
         self.rx = float(self.np_random.uniform(-2.0, 2.0))
         self.rz = 0.0
+        self.prev_action = np.zeros(2, dtype=np.float32)
 
         # Yayaları rastgele konum ve hızlarla oluştur
         self.people = []
@@ -102,21 +103,26 @@ class CrowdNavEnv(gym.Env):
         # 1. İleri (-z yönüne) gitmek için güçlü ve net ödül
         reward = -vz * 1.2
 
-        # 2. Hareketsiz kalma / aşırı yavaşlama cezası (duvarda donmasını engeller!)
+        # 2. Sert direksiyon/hız değişimini cezalandır (smoothness penalty)
+        action_diff = float(np.linalg.norm(action - self.prev_action))
+        reward -= action_diff * 0.6
+        self.prev_action = np.array(action, dtype=np.float32)
+
+        # 3. Hareketsiz kalma / aşırı yavaşlama cezası (duvarda donmasını engeller!)
         if -vz < 0.8:
             reward -= 0.5
 
-        # 3. Yolun ortasına yakın durma eğilimi (duvara yapışmasını önler)
+        # 4. Yolun ortasına yakın durma eğilimi (duvara yapışmasını önler)
         reward -= abs(self.rx) * 0.08
 
         terminated = False
 
-        # 4. Duvara çarpma cezası
+        # 5. Duvara çarpma cezası
         if abs(self.rx) >= self.half_width - 0.7:
             reward -= 20.0
             terminated = True
 
-        # 5. Yayalara mesafe kontrolü
+        # 6. Yayalara mesafe kontrolü
         for px, pz, _, _ in self.people:
             dist = math.hypot(self.rx - px, self.rz - pz)
             if dist < 1.1:
