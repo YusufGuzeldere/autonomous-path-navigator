@@ -7,7 +7,7 @@ from gymnasium import spaces
 class CrowdNavEnv(gym.Env):
     """
     Otonom robotun hareketli yayalardan kaçınarak ilerlemeyi öğrendiği
-    özel Gymnasium (RL) ortamı (v8 - hayatta kalma öncelikli + tam hız gözlemi).
+    Hibrit (APF + Residual RL) Gymnasium ortamı (v9).
     """
     def __init__(self, road_width=12.0, n_people=28, max_steps=300):
         super().__init__()
@@ -17,6 +17,7 @@ class CrowdNavEnv(gym.Env):
         self.max_steps = max_steps
         self.dt = 0.1
         self.max_speed = 3.0
+        self.residual_scale = 1.2  # PPO'nun APF üzerine ekleyeceği maksimum düzeltme (m/s)
         self.k_nearest = 8
 
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
@@ -50,6 +51,29 @@ class CrowdNavEnv(gym.Env):
         vz = float(dir_z * self.np_random.uniform(0.9, 2.3))
         return [x, z, vx, vz]
 
+    def _compute_apf(self):
+        """Temel Yapay Potansiyel Alanı (APF / Social Force) güvenlik katmanı."""
+        fx = -self.rx * 0.18
+        fz = -self.max_speed
+
+        for px, pz, _, _ in self.people:
+            dx = self.rx - px
+            dz = self.rz - pz
+            dist = math.hypot(dx, dz)
+
+            if 0.01 < dist < 3.6:
+                strength = ((3.6 - dist) / 3.6) ** 2 * 14.0
+                fx += (dx / dist) * strength
+                fz += (dz / dist) * strength * 0.5
+
+        wall_margin = self.half_width - 1.1
+        if self.rx > wall_margin:
+            fx -= (self.rx - wall_margin) * 8.0
+        if self.rx < -wall_margin:
+            fx += (-wall_margin - self.rx) * 8.0
+
+        return fx, fz
+
     def _get_obs(self):
         obs = [
             self.rx / self.half_width,
@@ -79,8 +103,18 @@ class CrowdNavEnv(gym.Env):
 
     def step(self, action):
         self.steps += 1
-        target_vx = float(action[0]) * self.max_speed
-        target_vz = float(action[1]) * self.max_speed
+
+        # 1. APF taban hız vektörü + PPO'nun akıllı düzeltmesi (Residual)
+        apf_x, apf_z = self._compute_apf()
+        target_vx = apf_x + float(action[0]) * self.residual_scale
+        target_vz = apf_z + float(action[1]) * self.residual_scale
+
+        # Maksimum hız sınırı
+        speed = math.hypot(target_vx, target_vz)
+        if speed > self.max_speed:
+            scale = self.max_speed / speed
+            target_vx *= scale
+            target_vz *= scale
 
         # Atalet / yumuşak geçiş
         alpha = 0.35
@@ -100,30 +134,25 @@ class CrowdNavEnv(gym.Env):
                 new_p = self._spawn_person(z_min=self.rz - 38.0, z_max=self.rz - 22.0)
                 p[:] = new_p
 
-        # --- ÖDÜL VE CEZA SİSTEMİ (v8 - Önce Hayatta Kal) ---
-        # 1. Hayatta kalma + kontrollü ileri gitme ödülü
+        # --- ÖDÜL VE CEZA SİSTEMİ (v9 Hibrit) ---
         reward = 0.1 + (-self.rvz * 0.5)
 
-        # 2. Yumuşak direksiyon (smoothness) cezası
+        # Gereksiz sert düzeltme yapmaması için yumuşaklık cezası
         action_diff = float(np.linalg.norm(action - self.prev_action))
-        reward -= action_diff * 0.15
+        reward -= action_diff * 0.12
         self.prev_action = np.array(action, dtype=np.float32)
 
-        # 3. Aşırı yavaşlama / geri gitme cezası
         if -self.rvz < 0.8:
             reward -= 0.4
 
-        # 4. Yolun ortasına yakın durma eğilimi
         reward -= abs(self.rx) * 0.05
 
         terminated = False
 
-        # 5. Duvara çarpma cezası
         if abs(self.rx) >= self.half_width - 0.7:
             reward -= 100.0
             terminated = True
 
-        # 6. Yayalara mesafe kontrolü
         if not terminated:
             for px, pz, _, _ in self.people:
                 dist = math.hypot(self.rx - px, self.rz - pz)
@@ -131,8 +160,8 @@ class CrowdNavEnv(gym.Env):
                     reward -= 100.0
                     terminated = True
                     break
-                elif dist < 2.8:
-                    reward -= (2.8 - dist) * 2.5
+                elif dist < 2.4:
+                    reward -= (2.4 - dist) * 2.0
 
         truncated = self.steps >= self.max_steps
         return self._get_obs(), float(reward), terminated, truncated, {}

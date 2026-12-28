@@ -1,68 +1,47 @@
 import math
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
 from stable_baselines3 import PPO
 
-app = FastAPI(title="Autonomous Path Navigator API")
+app = FastAPI()
+model = PPO.load("ppo_navigator.zip", device="cpu")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Eğittiğimiz RL (PPO) modelini yükle
-model = PPO.load("ppo_navigator")
-K_NEAREST = 8
 MAX_SPEED = 3.0
+RESIDUAL_SCALE = 1.2
+K_NEAREST = 8
 
 
-def build_obs(robot: dict, people: list[dict], road_width: float = 12.0):
-    rx, rz = robot["x"], robot["z"]
+def compute_apf(rx, rz, people, road_width):
     half_width = road_width / 2.0
-
-    obs = [
-        rx / half_width,
-        (rx + half_width) / road_width,
-        (half_width - rx) / road_width,
-        robot.get("vx", 0.0) / 3.0,
-        robot.get("vz", 0.0) / 3.0,
-    ]
-
-    rels = []
+    fx = -rx * 0.18
+    fz = -MAX_SPEED
     near_count = 0
     danger = False
+
     for p in people:
-        dx = p["x"] - rx
-        dz = p["z"] - rz
+        dx = rx - p["x"]
+        dz = rz - p["z"]
         dist = math.hypot(dx, dz)
         if dist < 6.0:
             near_count += 1
-        if dist < 2.0:
-            danger = True
-        rels.append((dist, dx, dz, p.get("vx", 0.0), p.get("vz", 0.0)))
+        if 0.01 < dist < 3.6:
+            strength = ((3.6 - dist) / 3.6) ** 2 * 14.0
+            fx += (dx / dist) * strength
+            fz += (dz / dist) * strength * 0.5
+            if dist < 1.9:
+                danger = True
 
-    rels.sort(key=lambda item: item[0])
+    wall_margin = half_width - 1.1
+    if rx > wall_margin:
+        fx -= (rx - wall_margin) * 8.0
+    if rx < -wall_margin:
+        fx += (-wall_margin - rx) * 8.0
 
-    for i in range(K_NEAREST):
-        if i < len(rels):
-            _, dx, dz, pvx, pvz = rels[i]
-            obs.extend([dx / 10.0, dz / 10.0, pvx / 3.0, pvz / 3.0])
-        else:
-            obs.extend([0.0, -1.0, 0.0, 0.0])
-
-    return np.array(obs, dtype=np.float32), near_count, danger
-
-
-@app.get("/")
-def health_check():
-    return {"status": "ok", "service": "autonomous-path-navigator", "mode": "RL-PPO"}
+    return fx, fz, near_count, danger
 
 
 @app.websocket("/ws/navigate")
-async def websocket_navigate(websocket: WebSocket):
+async def navigate(websocket: WebSocket):
     await websocket.accept()
     try:
         while True:
@@ -70,18 +49,54 @@ async def websocket_navigate(websocket: WebSocket):
             robot = data["robot"]
             people = data["people"]
             road_width = data.get("road_width", 12.0)
+            half_width = road_width / 2.0
 
-            obs, near_count, danger = build_obs(robot, people, road_width)
-            action, _ = model.predict(obs, deterministic=True)
+            rx = robot["x"]
+            rz = robot["z"]
+            rvx = robot.get("vx", 0.0)
+            rvz = robot.get("vz", 0.0)
 
-            vx = float(action[0]) * MAX_SPEED
-            vz = float(action[1]) * MAX_SPEED
+            obs = [
+                rx / half_width,
+                (rx + half_width) / road_width,
+                (half_width - rx) / road_width,
+                rvx / MAX_SPEED,
+                rvz / MAX_SPEED,
+            ]
+
+            rels = []
+            for p in people:
+                dx = p["x"] - rx
+                dz = p["z"] - rz
+                dist = math.hypot(dx, dz)
+                rels.append((dist, dx, dz, p["vx"], p["vz"]))
+
+            rels.sort(key=lambda item: item[0])
+
+            for i in range(K_NEAREST):
+                if i < len(rels):
+                    _, dx, dz, pvx, pvz = rels[i]
+                    obs.extend([dx / 10.0, dz / 10.0, pvx / 3.0, pvz / 3.0])
+                else:
+                    obs.extend([0.0, -1.0, 0.0, 0.0])
+
+            action, _ = model.predict(np.array(obs, dtype=np.float32), deterministic=True)
+
+            apf_x, apf_z, near_count, danger = compute_apf(rx, rz, people, road_width)
+            vx = apf_x + float(action[0]) * RESIDUAL_SCALE
+            vz = apf_z + float(action[1]) * RESIDUAL_SCALE
+
+            speed = math.hypot(vx, vz)
+            if speed > MAX_SPEED:
+                scale = MAX_SPEED / speed
+                vx *= scale
+                vz *= scale
 
             await websocket.send_json({
-                "vx": round(vx, 3),
-                "vz": round(vz, 3),
+                "vx": vx,
+                "vz": vz,
                 "near_count": near_count,
-                "danger": danger,
+                "danger": danger
             })
     except WebSocketDisconnect:
-        print("Tarayıcı bağlantısı kapandı.")
+        pass
