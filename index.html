@@ -103,7 +103,7 @@
     const robotState = {
       pos: new THREE.Vector3(0, 0, 0),
       vel: new THREE.Vector3(0, 0, -2.5),
-      targetSpeed: 3.2,
+      targetSpeed: 3.0,
       collisions: 0
     };
 
@@ -140,7 +140,7 @@
       return { mesh: group, vel: new THREE.Vector3(vx, 0, vz), hitCooldown: 0 };
     }
 
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 28; i++) {
       people.push(createPerson(-8 - Math.random() * 75));
     }
 
@@ -226,14 +226,14 @@
 
         // Çarpışma kontrolü
         const dist = robotState.pos.distanceTo(p.mesh.position);
-        if (dist < 0.85 && p.hitCooldown <= 0) {
+        if (dist < 1.0 && p.hitCooldown <= 0) {
           robotState.collisions++;
           p.hitCooldown = 1.5;
         }
 
         // Robotun arkasında kalanları tekrar öne ışınla (sonsuz cadde)
         if (p.mesh.position.z > robotState.pos.z + 10) {
-          p.mesh.position.z = robotState.pos.z - 65 - Math.random() * 20;
+          p.mesh.position.z = robotState.pos.z - 30 - Math.random() * 15;
           p.mesh.position.x = (Math.random() - 0.5) * (roadWidth - 2.0);
         }
       }
@@ -242,7 +242,7 @@
       let steer;
       if (wsConnected && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
-          robot: { x: robotState.pos.x, z: robotState.pos.z },
+          robot: { x: robotState.pos.x, z: robotState.pos.z, vx: robotState.vel.x, vz: robotState.vel.z },
           people: people.map(p => ({
             x: p.mesh.position.x,
             z: p.mesh.position.z,
@@ -267,7 +267,7 @@
       }
 
       // Daha akıcı, süzülen (smooth) ivmelenme
-      robotState.vel.lerp(desiredVel, 2.2 * dt);
+      robotState.vel.lerp(desiredVel, 3.5 * dt);
       robotState.pos.addScaledVector(robotState.vel, dt);
 
       // Fiziksel duvar sınırı (robot duvarın dışına çıkamasın)

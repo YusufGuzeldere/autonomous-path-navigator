@@ -27,6 +27,8 @@ def build_obs(robot: dict, people: list[dict], road_width: float = 12.0):
         rx / half_width,
         (rx + half_width) / road_width,
         (half_width - rx) / road_width,
+        robot.get("vx", 0.0) / 3.0,
+        robot.get("vz", 0.0) / 3.0,
     ]
 
     rels = []
