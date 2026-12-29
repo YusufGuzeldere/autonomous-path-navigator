@@ -7,13 +7,13 @@ app = FastAPI()
 model = PPO.load("ppo_navigator.zip", device="cpu")
 
 MAX_SPEED = 3.0
-RESIDUAL_SCALE = 1.2
+RESIDUAL_SCALE = 0.8
 K_NEAREST = 8
 
 
 def compute_apf(rx, rz, people, road_width):
     half_width = road_width / 2.0
-    fx = -rx * 0.18
+    fx = -rx * 0.40
     fz = -MAX_SPEED
     near_count = 0
     danger = False
@@ -24,18 +24,22 @@ def compute_apf(rx, rz, people, road_width):
         dist = math.hypot(dx, dz)
         if dist < 6.0:
             near_count += 1
-        if 0.01 < dist < 3.6:
-            strength = ((3.6 - dist) / 3.6) ** 2 * 14.0
-            fx += (dx / dist) * strength
-            fz += (dz / dist) * strength * 0.5
+        if 0.01 < dist < 4.0:
+            strength = ((4.0 - dist) / 4.0) ** 2 * 20.0
+            fx += (dx / dist) * strength * 1.15
+            fz += (dz / dist) * strength * 0.35  # Ne duraksasın ne de son hız dalsın
             if dist < 1.9:
                 danger = True
 
-    wall_margin = half_width - 1.1
+    wall_margin = half_width - 1.8
     if rx > wall_margin:
-        fx -= (rx - wall_margin) * 8.0
+        fx -= (rx - wall_margin) * 12.0
     if rx < -wall_margin:
-        fx += (-wall_margin - rx) * 8.0
+        fx += (-wall_margin - rx) * 12.0
+
+    # Çok sıkışırsa yavaşlasın ama geri gitmesin
+    if fz > -0.4:
+        fz = -0.4
 
     return fx, fz, near_count, danger
 

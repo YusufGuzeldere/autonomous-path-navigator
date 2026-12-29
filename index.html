@@ -226,7 +226,7 @@
 
         // Çarpışma kontrolü
         const dist = robotState.pos.distanceTo(p.mesh.position);
-        if (dist < 1.0 && p.hitCooldown <= 0) {
+        if (dist < 0.50 && p.hitCooldown <= 0) {
           robotState.collisions++;
           p.hitCooldown = 1.5;
         }
