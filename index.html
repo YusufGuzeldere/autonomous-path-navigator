@@ -56,7 +56,7 @@
     dirLight.position.set(10, 25, 10);
     scene.add(dirLight);
 
-    // İstiklal Caddesi (Zemin ve Yan Duvarlar/Binalar)
+    // İstiklal Caddesi (Sonsuz kayan zemin, ray ve duvarlar)
     const roadWidth = 12;
     const roadGeo = new THREE.PlaneGeometry(roadWidth, 400);
     const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.9 });
@@ -65,22 +65,88 @@
     road.position.z = -150;
     scene.add(road);
 
-    // Orta kılavuz çizgisi (Tramvay rayı hissi)
+    const rails = [];
     const railMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
     [-0.55, 0.55].forEach(offset => {
       const rail = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 400), railMat);
       rail.rotation.x = -Math.PI / 2;
       rail.position.set(offset, 0.01, -150);
       scene.add(rail);
+      rails.push(rail);
     });
 
-    // Yan duvarlar (binalar)
+    const walls = [];
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
     [-roadWidth / 2 - 0.5, roadWidth / 2 + 0.5].forEach(x => {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 6, 400), wallMat);
       wall.position.set(x, 3, -150);
       scene.add(wall);
+      walls.push(wall);
     });
+
+    // Kırmızı Nostaljik Tramvay Modeli
+    const tramLength = 9.0;
+    const tramWidth = 1.9;
+    const tram = new THREE.Group();
+    const tramBody = new THREE.Mesh(
+      new THREE.BoxGeometry(tramWidth, 2.3, tramLength),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.2 })
+    );
+    tramBody.position.y = 1.35;
+    tram.add(tramBody);
+
+    const tramRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(tramWidth + 0.08, 0.22, tramLength + 0.1),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+    );
+    tramRoof.position.y = 2.6;
+    tram.add(tramRoof);
+
+    // Ön ve arka farlar
+    const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const frontLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), lightMat);
+    frontLight.position.set(0, 0.9, tramLength / 2 + 0.05);
+    tram.add(frontLight);
+    
+    // Nostaljik Tramvay Ön Tabela (34 / TAKSİM - TÜNEL)
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512;
+    signCanvas.height = 192;
+    const ctx = signCanvas.getContext('2d');
+
+    // Arka plan ve çerçeve
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 192);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 496, 176);
+
+    // Üstte "34"
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 88px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('34', 256, 68);
+
+    // Altta "TAKSİM - TÜNEL"
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 46px sans-serif';
+    ctx.fillText('TAKSİM - TÜNEL', 256, 138);
+
+    const signTexture = new THREE.CanvasTexture(signCanvas);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTexture });
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.58), signMat);
+    signMesh.position.set(0, 2.08, tramLength / 2 + 0.02);
+    tram.add(signMesh);
+    scene.add(tram);
+
+    const tramState = {
+      active: true,
+      z: -55,
+      speed: 5.5, // Karşıdan gelen tramvay hızı (+Z yönünde)
+      hitCooldown: 0
+    };
+    tram.position.set(0, 0, tramState.z);
 
     // Robot Modeli
     const robot = new THREE.Group();
@@ -100,7 +166,6 @@
 
     scene.add(robot);
 
-    // Robot state (sürekli/analog hız vektörü)
     const robotState = {
       pos: new THREE.Vector3(0, 0, 0),
       vel: new THREE.Vector3(0, 0, -2.5),
@@ -108,7 +173,7 @@
       collisions: 0
     };
 
-    // Yayalar (Basit insan modelleri)
+    // Yayalar
     const people = [];
     const personColors = [0xf87171, 0xfbbf24, 0xa78bfa, 0x34d399, 0xf472b6, 0x94a3b8];
 
@@ -133,7 +198,6 @@
       group.position.set(x, 0, zPos);
       scene.add(group);
 
-      // Rastgele hız ve yön (karşıdan gelen, aynı yöne giden, hafif çapraz)
       const dirZ = Math.random() < 0.75 ? 1 : -1;
       const vz = dirZ * (0.9 + Math.random() * 1.4);
       const vx = (Math.random() - 0.5) * 0.7;
@@ -145,7 +209,7 @@
       people.push(createPerson(-8 - Math.random() * 75));
     }
 
-    // Tesla FSD Tarzı Kalın Parlayan Rota Şeridi
+    // Parlayan Rota Şeridi
     let pathMesh = null;
     const pathMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
@@ -153,43 +217,56 @@
       opacity: 0.85
     });
 
-    // Yapay Potansiyel Alanı (APF / Social Force) tabanlı sürekli kaçınma kuvveti
     function computeSteering(pos, vel, dtSim = 0) {
-      // İleri gitme isteği (Hedef: -Z yönü)
-      let fx = -pos.x * 0.18; // Hafifçe merkeze dönme eğilimi
+      let fx = -pos.x * 0.40;
       let fz = -robotState.targetSpeed;
-
       let nearCount = 0;
       let danger = false;
 
       for (const p of people) {
         const px = p.mesh.position.x + p.vel.x * dtSim;
         const pz = p.mesh.position.z + p.vel.z * dtSim;
-
         const dx = pos.x - px;
         const dz = pos.z - pz;
         const dist = Math.hypot(dx, dz);
 
         if (dist < 6.0) nearCount++;
-
-        if (dist < 3.6 && dist > 0.01) {
-          // Çok yakınsa güçlü itme kuvveti (çapraz süzülme)
-          const strength = Math.pow((3.6 - dist) / 3.6, 2) * 14.0;
-          fx += (dx / dist) * strength;
-          fz += (dz / dist) * strength * 0.5;
+        if (dist < 4.0 && dist > 0.01) {
+          const strength = Math.pow((4.0 - dist) / 4.0, 2) * 20.0;
+          fx += (dx / dist) * strength * 1.15;
+          fz += (dz / dist) * strength * 0.35;
           if (dist < 1.9) danger = true;
         }
       }
 
-      // Duvarlardan kaçınma
-      const wallMargin = roadWidth / 2 - 1.1;
-      if (pos.x > wallMargin) fx -= (pos.x - wallMargin) * 8;
-      if (pos.x < -wallMargin) fx += (-wallMargin - pos.x) * 8;
+      if (tramState.active) {
+        const tz = tramState.z + tramState.speed * dtSim;
+        const distZ = Math.abs(pos.z - tz);
+        const zRange = tramLength / 2 + 13.0;
+        const safeX = 1.9;
+        const outerX = 3.4;
+
+        if (distZ < zRange && Math.abs(pos.x) < outerX) {
+          const dir = pos.x >= 0 ? 1 : -1;
+          if (Math.abs(pos.x) < safeX) {
+            fx += dir * 22.0;
+            danger = true;
+          } else {
+            const fade = (outerX - Math.abs(pos.x)) / (outerX - safeX);
+            fx += dir * (22.0 * fade);
+          }
+        }
+      }
+
+      const wallMargin = roadWidth / 2 - 1.8;
+      if (pos.x > wallMargin) fx -= (pos.x - wallMargin) * 12;
+      if (pos.x < -wallMargin) fx += (-wallMargin - pos.x) * 12;
+      if (fz > -0.4) fz = -0.4;
 
       return { fx, fz, nearCount, danger };
     }
 
-    // --- FastAPI WebSocket Bağlantısı ---
+    // FastAPI WebSocket Bağlantısı
     let wsConnected = false;
     let latestAction = { vx: 0, vz: -2.5, near_count: 0, danger: false };
     const ws = new WebSocket('ws://localhost:8001/ws/navigate');
@@ -222,9 +299,40 @@
       const dt = Math.min(clock.getDelta(), 0.05);
       elapsedTime += dt;
 
-      // 1. Yayaları hareket ettir
+      // 0. Tramvayı hareket ettir
+      if (tramState.active) {
+        tramState.z += tramState.speed * dt;
+        tram.position.z = tramState.z;
+        if (tramState.hitCooldown > 0) tramState.hitCooldown -= dt;
+
+        // Tramvay çarpışma kontrolü
+        if (
+          Math.abs(robotState.pos.z - tramState.z) < (tramLength / 2 + 0.45) &&
+          Math.abs(robotState.pos.x) < (tramWidth / 2 + 0.40) &&
+          tramState.hitCooldown <= 0
+        ) {
+          robotState.collisions++;
+          tramState.hitCooldown = 1.5;
+        }
+
+        // Robotun arkasında kalınca çok ileride tekrar spawn et
+        if (tramState.z > robotState.pos.z + 20) {
+          tramState.z = robotState.pos.z - 85 - Math.random() * 40;
+        }
+      }
+
+      // 1. Yayaları hareket ettir (tramvay gelince raydan çekilsinler)
       for (const p of people) {
         p.mesh.position.addScaledVector(p.vel, dt);
+
+        if (tramState.active) {
+          const distZToTram = Math.abs(p.mesh.position.z - tramState.z);
+          if (distZToTram < tramLength / 2 + 10.0 && Math.abs(p.mesh.position.x) < 2.2) {
+            const side = p.mesh.position.x >= 0 ? 1 : -1;
+            p.mesh.position.x += side * 2.8 * dt;
+          }
+        }
+
         if (Math.abs(p.mesh.position.x) > roadWidth / 2 - 0.8) p.vel.x *= -1;
         if (p.hitCooldown > 0) p.hitCooldown -= dt;
 
@@ -235,14 +343,14 @@
           p.hitCooldown = 1.5;
         }
 
-        // Robotun arkasında kalanları tekrar öne ışınla (sonsuz cadde)
+        // Sonsuz cadde için öne ışınla
         if (p.mesh.position.z > robotState.pos.z + 10) {
           p.mesh.position.z = robotState.pos.z - 30 - Math.random() * 15;
           p.mesh.position.x = (Math.random() - 0.5) * (roadWidth - 2.0);
         }
       }
 
-      // 2. Robotun sürekli (analog) hareketini Python (FastAPI) veya yerel algoritmadan al
+      // 2. Python (FastAPI) veya yerel algoritmadan kontrol al
       let steer;
       if (wsConnected && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
@@ -253,6 +361,7 @@
             vx: p.vel.x,
             vz: p.vel.z
           })),
+          tram: { active: tramState.active, z: tramState.z, length: tramLength },
           road_width: roadWidth
         }));
         steer = {
@@ -270,25 +379,27 @@
         desiredVel.setLength(robotState.targetSpeed);
       }
 
-      // Daha akıcı, süzülen (smooth) ivmelenme
       robotState.vel.lerp(desiredVel, 3.5 * dt);
       robotState.pos.addScaledVector(robotState.vel, dt);
 
-      // Fiziksel duvar sınırı (robot duvarın dışına çıkamasın)
       const limitX = roadWidth / 2 - 0.7;
       if (robotState.pos.x > limitX || robotState.pos.x < -limitX) {
         robotState.pos.x = Math.max(-limitX, Math.min(limitX, robotState.pos.x));
         robotState.vel.x = 0;
       }
 
-      // Robot pozisyon ve yönünü güncelle
       robot.position.copy(robotState.pos);
       if (robotState.vel.length() > 0.1) {
         const angle = Math.atan2(robotState.vel.x, robotState.vel.z);
         robot.rotation.y = angle + Math.PI;
       }
 
-      // 3. Gerçek PPO Hız Vektörüne Göre Kısa Öngörü Çizgisi (1.5 saniye)
+      // Yol, ray ve duvarları sonsuz kaydır
+      road.position.z = robotState.pos.z - 150;
+      rails.forEach(r => r.position.z = robotState.pos.z - 150);
+      walls.forEach(w => w.position.z = robotState.pos.z - 150);
+
+      // 3. Öngörü şeridi
       const curvePoints = [];
       let simPos = robotState.pos.clone();
       let simVel = new THREE.Vector3(steer.fx, 0, steer.fz);
@@ -298,7 +409,6 @@
       for (let step = 0; step < 14; step++) {
         curvePoints.push(new THREE.Vector3(simPos.x, 0.08, simPos.z));
         if (step > 0) {
-          // Önümüzdeki adımlarda engellere göre yumuşakça kıvrıl (S çizme)
           const s = computeSteering(simPos, simVel, step * simDt);
           const dv = new THREE.Vector3(s.fx, 0, s.fz);
           if (dv.length() > robotState.targetSpeed) dv.setLength(robotState.targetSpeed);
@@ -308,7 +418,6 @@
         simPos.x = Math.max(-limitX, Math.min(limitX, simPos.x));
       }
 
-      // Eski şeridi temizle ve yeni kalın 3D şeridi çiz
       if (pathMesh) {
         scene.remove(pathMesh);
         pathMesh.geometry.dispose();
@@ -321,7 +430,7 @@
       }
       pathMat.color.setHex(steer.danger ? 0xf43f5e : 0x22d3ee);
 
-      // 4. Sabit Third-Person (Arka-Üst) Kamera
+      // 4. Kamera
       camera.position.set(robotState.pos.x * 0.6, 7.2, robotState.pos.z + 10.5);
       camera.lookAt(robotState.pos.x * 0.4, 0.8, robotState.pos.z - 8);
 
