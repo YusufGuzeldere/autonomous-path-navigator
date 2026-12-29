@@ -26,6 +26,7 @@
     <div class="row"><span>Yakın İnsan:</span><span class="val" id="crowd">0</span></div>
     <div class="row"><span>Çarpışma:</span><span class="val" id="collisions">0</span></div>
     <div class="row"><span>İlerleme:</span><span class="val" id="progress">0 m</span></div>
+    <div class="row"><span>Süre:</span><span class="val" id="elapsed">0.0 sn</span></div>
   </div>
 
   <script type="importmap">
@@ -144,7 +145,7 @@
       people.push(createPerson(-8 - Math.random() * 75));
     }
 
-   // Tesla FSD Tarzı Kalın Parlayan Rota Şeridi
+    // Tesla FSD Tarzı Kalın Parlayan Rota Şeridi
     let pathMesh = null;
     const pathMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
@@ -211,12 +212,15 @@
     const hudCrowd = document.getElementById('crowd');
     const hudCollisions = document.getElementById('collisions');
     const hudProgress = document.getElementById('progress');
+    const hudElapsed = document.getElementById('elapsed');
 
     const clock = new THREE.Clock();
+    let elapsedTime = 0;
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
+      elapsedTime += dt;
 
       // 1. Yayaları hareket ettir
       for (const p of people) {
@@ -284,7 +288,7 @@
         robot.rotation.y = angle + Math.PI;
       }
 
-     // 3. Gerçek PPO Hız Vektörüne Göre Kısa Öngörü Çizgisi (1.5 saniye)
+      // 3. Gerçek PPO Hız Vektörüne Göre Kısa Öngörü Çizgisi (1.5 saniye)
       const curvePoints = [];
       let simPos = robotState.pos.clone();
       let simVel = new THREE.Vector3(steer.fx, 0, steer.fz);
@@ -303,7 +307,7 @@
         simPos.addScaledVector(simVel, simDt);
         simPos.x = Math.max(-limitX, Math.min(limitX, simPos.x));
       }
-      
+
       // Eski şeridi temizle ve yeni kalın 3D şeridi çiz
       if (pathMesh) {
         scene.remove(pathMesh);
@@ -329,6 +333,7 @@
       hudCrowd.textContent = steer.nearCount;
       hudCollisions.textContent = robotState.collisions;
       hudProgress.textContent = `${Math.abs(robotState.pos.z).toFixed(0)} m`;
+      hudElapsed.textContent = `${elapsedTime.toFixed(1)} sn`;
 
       renderer.render(scene, camera);
     }
