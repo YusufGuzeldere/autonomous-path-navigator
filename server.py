@@ -27,6 +27,8 @@ def compute_apf(rx, rz, people, road_width, tram=None):
             near_count += 1
         if 0.01 < dist < 4.0:
             strength = ((4.0 - dist) / 4.0) ** 2 * 20.0
+            if dist < 1.35:
+                strength += (1.35 - dist) * 32.0
             fx += (dx / dist) * strength * 1.15
             fz += (dz / dist) * strength * 0.35
             if dist < 1.9:

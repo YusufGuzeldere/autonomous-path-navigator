@@ -232,7 +232,10 @@
 
         if (dist < 6.0) nearCount++;
         if (dist < 4.0 && dist > 0.01) {
-          const strength = Math.pow((4.0 - dist) / 4.0, 2) * 20.0;
+          let strength = Math.pow((4.0 - dist) / 4.0, 2) * 20.0;
+          if (dist < 1.35) {
+            strength += (1.35 - dist) * 32.0;
+          }
           fx += (dx / dist) * strength * 1.15;
           fz += (dz / dist) * strength * 0.35;
           if (dist < 1.9) danger = true;
