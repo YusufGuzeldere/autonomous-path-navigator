@@ -7,7 +7,7 @@ app = FastAPI()
 model = PPO.load("ppo_navigator.zip", device="cpu")
 
 MAX_SPEED = 3.0
-RESIDUAL_SCALE = 0.8
+RESIDUAL_SCALE = 0.65
 K_NEAREST = 8
 
 
@@ -18,21 +18,44 @@ def compute_apf(rx, rz, people, road_width, tram=None):
     near_count = 0
     danger = False
 
-    # 1. Yayalardan kaçınma (v10 dengeli ayar)
+    # 1. Yayalardan kaçınma (Öngörülü TTC + Acil Kalkan + Acil Fren)
+    closest_dist = 999.0
     for p in people:
-        dx = rx - p["x"]
-        dz = rz - p["z"]
-        dist = math.hypot(dx, dz)
-        if dist < 6.0:
+        # Şu anki mesafe
+        dx_now = rx - p["x"]
+        dz_now = rz - p["z"]
+        dist_now = math.hypot(dx_now, dz_now)
+        if dist_now < closest_dist:
+            closest_dist = dist_now
+        if dist_now < 6.0:
             near_count += 1
-        if 0.01 < dist < 4.0:
-            strength = ((4.0 - dist) / 4.0) ** 2 * 20.0
-            if dist < 1.35:
-                strength += (1.35 - dist) * 32.0
-            fx += (dx / dist) * strength * 1.15
-            fz += (dz / dist) * strength * 0.35
+
+        # 0.45 saniye sonraki tahmini yaya konumu (daha erken kaçış için)
+        px_future = p["x"] + p.get("vx", 0.0) * 0.45
+        pz_future = p["z"] + p.get("vz", 0.0) * 0.45
+        dx_f = rx - px_future
+        dz_f = rz - pz_future
+        dist_f = math.hypot(dx_f, dz_f)
+
+        # Hangisi daha yakınsa ona göre itme uygula
+        if dist_f < dist_now:
+            dx, dz, dist = dx_f, dz_f, dist_f
+        else:
+            dx, dz, dist = dx_now, dz_now, dist_now
+
+        if 0.01 < dist < 4.2:
+            strength = ((4.2 - dist) / 4.2) ** 2 * 22.0
+            if dist < 1.50:
+                strength += (1.50 - dist) * 38.0
+            fx += (dx / dist) * strength * 1.25
+            fz += (dz / dist) * strength * 0.45
             if dist < 1.9:
                 danger = True
+
+    # Çok yakında (0.95 m içinde) yaya varsa ileri hızı kesip çarpışmayı önle
+    if closest_dist < 0.95:
+        fz = max(fz, -0.15)
+        danger = True
 
     # 2. Ortadan gelen tramvaydan kaçınma (APF güvenlik katmanı)
     if tram and tram.get("active"):

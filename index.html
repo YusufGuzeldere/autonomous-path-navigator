@@ -233,8 +233,8 @@
         if (dist < 6.0) nearCount++;
         if (dist < 4.0 && dist > 0.01) {
           let strength = Math.pow((4.0 - dist) / 4.0, 2) * 20.0;
-          if (dist < 1.35) {
-            strength += (1.35 - dist) * 32.0;
+          if (dist < 1.50) {
+            strength += (1.50 - dist) * 38.0;
           }
           fx += (dx / dist) * strength * 1.15;
           fz += (dz / dist) * strength * 0.35;
@@ -329,10 +329,22 @@
         p.mesh.position.addScaledVector(p.vel, dt);
 
         if (tramState.active) {
+          // İlk seferde yayanın kendi doğal yan hızını kaydet
+          if (p.baseVx === undefined) p.baseVx = p.vel.x;
+
           const distZToTram = Math.abs(p.mesh.position.z - tramState.z);
-          if (distZToTram < tramLength / 2 + 10.0 && Math.abs(p.mesh.position.x) < 2.2) {
+          const detectZ = tramLength / 2 + 18.0;
+          const safeTrackX = 2.4;
+
+          if (distZToTram < detectZ && Math.abs(p.mesh.position.x) < safeTrackX) {
             const side = p.mesh.position.x >= 0 ? 1 : -1;
-            p.mesh.position.x += side * 2.8 * dt;
+            const urgency = 1.0 - (distZToTram / detectZ);
+            // Alt kaçış hızını 0.6'dan 0.9'a çıkardık
+            const targetVx = side * (0.9 + 1.0 * urgency);
+            p.vel.x += (targetVx - p.vel.x) * 3.5 * dt;
+          } else {
+            // Çok yavaş sönümlenip ağırlaşmasın; kendi hızına daha diri dönsün
+            p.vel.x += (p.baseVx - p.vel.x) * 4.5 * dt;
           }
         }
 
