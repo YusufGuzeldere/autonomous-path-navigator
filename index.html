@@ -398,7 +398,7 @@
         desiredVel.setLength(robotState.targetSpeed);
       }
 
-      robotState.vel.lerp(desiredVel, 3.5 * dt);
+      robotState.vel.lerp(desiredVel, 2.4 * dt);
       robotState.pos.addScaledVector(robotState.vel, dt);
 
       const limitX = roadWidth / 2 - 0.7;

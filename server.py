@@ -47,7 +47,7 @@ def compute_apf(rx, rz, people, road_width, tram=None):
             strength = ((4.2 - dist) / 4.2) ** 2 * 22.0
             if dist < 1.50:
                 strength += (1.50 - dist) * 38.0
-            fx += (dx / dist) * strength * 1.25
+            fx += (dx / dist) * strength * 1.05
             fz += (dz / dist) * strength * 0.45
             if dist < 1.9:
                 danger = True
