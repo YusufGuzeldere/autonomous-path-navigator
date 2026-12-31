@@ -216,6 +216,7 @@
       transparent: true,
       opacity: 0.85
     });
+    let smoothCurvePoints = [];
 
     function computeSteering(pos, vel, dtSim = 0) {
       let fx = -pos.x * 0.40;
@@ -339,12 +340,15 @@
           if (distZToTram < detectZ && Math.abs(p.mesh.position.x) < safeTrackX) {
             const side = p.mesh.position.x >= 0 ? 1 : -1;
             const urgency = 1.0 - (distZToTram / detectZ);
-            // Alt kaçış hızını 0.6'dan 0.9'a çıkardık
             const targetVx = side * (0.9 + 1.0 * urgency);
             p.vel.x += (targetVx - p.vel.x) * 3.5 * dt;
-          } else {
-            // Çok yavaş sönümlenip ağırlaşmasın; kendi hızına daha diri dönsün
-            p.vel.x += (p.baseVx - p.vel.x) * 4.5 * dt;
+            p.dodgedTram = true; // Tramvaydan kaçtığını işaretle
+          } else if (p.dodgedTram) {
+            // Sadece tramvaydan kaçanlar kendi hızına yumuşakça dönsün
+            p.vel.x += (p.baseVx - p.vel.x) * 1.8 * dt;
+            if (Math.abs(p.vel.x - p.baseVx) < 0.05) {
+              p.dodgedTram = false;
+            }
           }
         }
 
@@ -414,31 +418,45 @@
       rails.forEach(r => r.position.z = robotState.pos.z - 150);
       walls.forEach(w => w.position.z = robotState.pos.z - 150);
 
-      // 3. Öngörü şeridi
-      const curvePoints = [];
+      // 3. Öngörü şeridi (titremeyi önleyen yumuşatılmış / lerp'li versiyon)
+      const rawCurvePoints = [];
       let simPos = robotState.pos.clone();
-      let simVel = new THREE.Vector3(steer.fx, 0, steer.fz);
+      let simVel = robotState.vel.clone();
       if (simVel.length() > robotState.targetSpeed) simVel.setLength(robotState.targetSpeed);
       const simDt = 0.14;
 
       for (let step = 0; step < 14; step++) {
-        curvePoints.push(new THREE.Vector3(simPos.x, 0.08, simPos.z));
+        rawCurvePoints.push(new THREE.Vector3(simPos.x, 0.08, simPos.z));
         if (step > 0) {
           const s = computeSteering(simPos, simVel, step * simDt);
           const dv = new THREE.Vector3(s.fx, 0, s.fz);
           if (dv.length() > robotState.targetSpeed) dv.setLength(robotState.targetSpeed);
-          simVel.lerp(dv, 0.42);
+          simVel.lerp(dv, 0.35);
         }
         simPos.addScaledVector(simVel, simDt);
         simPos.x = Math.max(-limitX, Math.min(limitX, simPos.x));
+      }
+
+      const smoothAlpha = 1 - Math.exp(-9.0 * dt);
+      if (smoothCurvePoints.length !== rawCurvePoints.length) {
+        smoothCurvePoints = rawCurvePoints.map(p => p.clone());
+      } else {
+        for (let i = 0; i < rawCurvePoints.length; i++) {
+          if (i === 0) {
+            smoothCurvePoints[i].copy(rawCurvePoints[i]);
+          } else {
+            const stepAlpha = smoothAlpha * (1.0 - (i / rawCurvePoints.length) * 0.45);
+            smoothCurvePoints[i].lerp(rawCurvePoints[i], stepAlpha);
+          }
+        }
       }
 
       if (pathMesh) {
         scene.remove(pathMesh);
         pathMesh.geometry.dispose();
       }
-      if (curvePoints.length > 1) {
-        const curve = new THREE.CatmullRomCurve3(curvePoints);
+      if (smoothCurvePoints.length > 1) {
+        const curve = new THREE.CatmullRomCurve3(smoothCurvePoints);
         const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.14, 6, false);
         pathMesh = new THREE.Mesh(tubeGeo, pathMat);
         scene.add(pathMesh);
