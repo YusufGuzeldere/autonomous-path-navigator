@@ -209,12 +209,26 @@
       people.push(createPerson(-8 - Math.random() * 75));
     }
 
-    // Parlayan Rota Şeridi
+    // Parlayan Rota Şeridi (uca doğru şeffaflaşan gradient doku)
+    const pathGradCanvas = document.createElement('canvas');
+    pathGradCanvas.width = 256;
+    pathGradCanvas.height = 1;
+    const pCtx = pathGradCanvas.getContext('2d');
+    const pGrad = pCtx.createLinearGradient(0, 0, 256, 0);
+    pGrad.addColorStop(0.0, '#ffffff');  // Başlangıç: tam net
+    pGrad.addColorStop(0.65, '#ffffff'); // Yolun %75'ine kadar tam net
+    pGrad.addColorStop(0.90, '#aaaaaa'); // %75-%90 arası hafif silikleşme
+    pGrad.addColorStop(1.0, '#000000');  // Sadece en uçta yumuşakça kaybolsun
+    pCtx.fillStyle = pGrad;
+    pCtx.fillRect(0, 0, 256, 1);
+
+    const pathAlphaTex = new THREE.CanvasTexture(pathGradCanvas);
     let pathMesh = null;
     const pathMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
+      alphaMap: pathAlphaTex,
       transparent: true,
-      opacity: 0.85
+      depthWrite: false
     });
     let smoothCurvePoints = [];
 
@@ -357,7 +371,7 @@
 
         // Çarpışma kontrolü
         const dist = robotState.pos.distanceTo(p.mesh.position);
-        if (dist < 0.50 && p.hitCooldown <= 0) {
+        if (dist < 0.60 && p.hitCooldown <= 0) {
           robotState.collisions++;
           p.hitCooldown = 1.5;
         }
