@@ -17,7 +17,7 @@ class CrowdNavEnv(gym.Env):
         self.max_steps = max_steps
         self.dt = 0.1
         self.max_speed = 3.0
-        self.residual_scale = 0.8  # Canlı server.py ile birebir aynı
+        self.residual_scale = 1.0  # Canlı server.py ile birebir aynı
         self.collision_dist = 0.50  # index.html'deki gerçek temas yarıçapı
         self.k_nearest = 8
 
@@ -67,11 +67,13 @@ class CrowdNavEnv(gym.Env):
                 fx += (dx / dist) * strength * 1.15
                 fz += (dz / dist) * strength * 0.35
 
-        wall_margin = self.half_width - 1.8
+        wall_margin = self.half_width - 2.2
         if self.rx > wall_margin:
-            fx -= (self.rx - wall_margin) * 12.0
+            pen = self.rx - wall_margin
+            fx -= pen * 22.0 + pen * pen * 10.0
         if self.rx < -wall_margin:
-            fx += (-wall_margin - self.rx) * 12.0
+            pen = -wall_margin - self.rx
+            fx += pen * 22.0 + pen * pen * 10.0
 
         if fz > -0.4:
             fz = -0.4
@@ -145,6 +147,10 @@ class CrowdNavEnv(gym.Env):
             reward -= 0.4
 
         reward -= abs(self.rx) * 0.05
+        # Duvara erken yaklaşma cezası (köşeye sıkışmayı engeller)
+        wall_dist = self.half_width - abs(self.rx)
+        if wall_dist < 2.2:
+            reward -= (2.2 - wall_dist) ** 2 * 1.5
 
         terminated = False
 

@@ -7,7 +7,7 @@ app = FastAPI()
 model = PPO.load("ppo_navigator.zip", device="cpu")
 
 MAX_SPEED = 3.0
-RESIDUAL_SCALE = 0.65
+RESIDUAL_SCALE = 1.0
 K_NEAREST = 8
 
 
@@ -77,12 +77,14 @@ def compute_apf(rx, rz, people, road_width, tram=None):
                 fade = (outer_x - abs(rx)) / (outer_x - safe_x)
                 fx += escape_dir * (22.0 * fade)
 
-    # 3. Duvar itmesi
-    wall_margin = half_width - 1.8
+    # 3. Duvar itmesi (env.py ve index.html ile eşitlenmiş)
+    wall_margin = half_width - 2.2
     if rx > wall_margin:
-        fx -= (rx - wall_margin) * 12.0
+        pen = rx - wall_margin
+        fx -= pen * 22.0 + pen * pen * 10.0
     if rx < -wall_margin:
-        fx += (-wall_margin - rx) * 12.0
+        pen = -wall_margin - rx
+        fx += pen * 22.0 + pen * pen * 10.0
 
     # Çok sıkışırsa yavaşlasın ama geri gitmesin
     if fz > -0.4:
