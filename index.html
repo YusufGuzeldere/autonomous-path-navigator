@@ -16,6 +16,22 @@
     .row { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
     .val { font-weight: 600; color: #f8fafc; }
     #status { color: #22d3ee; }
+
+    #badge {
+      position: fixed; top: 16px; right: 16px;
+      background: rgba(15, 23, 42, 0.85); color: #e2e8f0;
+      padding: 8px 14px; border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 12px; font-weight: 600;
+      display: flex; align-items: center; gap: 8px;
+      backdrop-filter: blur(6px);
+    }
+    #badge-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #fbbf24;
+      box-shadow: 0 0 8px #fbbf24;
+    }
+
   </style>
 </head>
 <body>
@@ -27,7 +43,11 @@
     <div class="row"><span>Çarpışma:</span><span class="val" id="collisions">0</span></div>
     <div class="row"><span>İlerleme:</span><span class="val" id="progress">0 m</span></div>
     <div class="row"><span>Süre:</span><span class="val" id="elapsed">0.0 sn</span></div>
+    <div class="row"><span>Ort. Hız:</span><span class="val" id="avg-speed">0.0 m/s</span></div>
+    <div class="row"><span>Çarpışma / 100m:</span><span class="val" id="col-rate">0.00</span></div>
   </div>
+
+  <div id="badge"><span id="badge-dot"></span><span id="badge-text">APF Fallback</span></div>
 
   <script type="importmap">
     {
@@ -56,14 +76,29 @@
     dirLight.position.set(10, 25, 10);
     scene.add(dirLight);
 
-    // İstiklal Caddesi (Sonsuz kayan zemin, ray ve duvarlar)
+    // Minimalist Grid Zemin (Otonom Test Alanı)
     const roadWidth = 12;
     const roadGeo = new THREE.PlaneGeometry(roadWidth, 400);
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.9 });
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.95 });
     const road = new THREE.Mesh(roadGeo, roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.z = -150;
     scene.add(road);
+
+    const gridHelper = new THREE.GridHelper(400, 100, 0x334155, 0x1e293b);
+    gridHelper.position.set(0, 0.005, -150);
+    scene.add(gridHelper);
+
+    // Kaldırım kenar çizgileri (bordür şeritleri)
+    const borderLines = [];
+    const borderMat = new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.65 });
+    [-roadWidth / 2 + 0.15, roadWidth / 2 - 0.15].forEach(x => {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 400), borderMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(x, 0.012, -150);
+      scene.add(line);
+      borderLines.push(line);
+    });
 
     const rails = [];
     const railMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
@@ -165,6 +200,18 @@
     robot.add(head);
 
     scene.add(robot);
+
+    // Robot altı güvenlik halkası (APF görselleştirmesi)
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide
+    });
+    const safetyRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.80, 32), ringMat);
+    safetyRing.rotation.x = -Math.PI / 2;
+    safetyRing.position.y = 0.025;
+    robot.add(safetyRing);
 
     const robotState = {
       pos: new THREE.Vector3(0, 0, 0),
@@ -308,6 +355,10 @@
     const hudCollisions = document.getElementById('collisions');
     const hudProgress = document.getElementById('progress');
     const hudElapsed = document.getElementById('elapsed');
+    const hudAvgSpeed = document.getElementById('avg-speed');
+    const hudColRate = document.getElementById('col-rate');
+    const badgeDot = document.getElementById('badge-dot');
+    const badgeText = document.getElementById('badge-text');
 
     const clock = new THREE.Clock();
     let elapsedTime = 0;
@@ -428,6 +479,8 @@
       }
 
       // Yol, ray ve duvarları sonsuz kaydır
+      gridHelper.position.z = Math.floor(robotState.pos.z / 4) * 4 - 150;
+      borderLines.forEach(b => b.position.z = robotState.pos.z - 150);
       road.position.z = robotState.pos.z - 150;
       rails.forEach(r => r.position.z = robotState.pos.z - 150);
       walls.forEach(w => w.position.z = robotState.pos.z - 150);
@@ -476,6 +529,14 @@
         scene.add(pathMesh);
       }
       pathMat.color.setHex(steer.danger ? 0xf43f5e : 0x22d3ee);
+      let nearHit = false;
+      for (const p of people) {
+        if (robotState.pos.distanceTo(p.mesh.position) < 1.15) {
+          nearHit = true;
+          break;
+        }
+      }
+      ringMat.color.setHex(nearHit ? 0xf43f5e : 0x22d3ee);
 
       // 4. Kamera
       camera.position.set(robotState.pos.x * 0.6, 7.2, robotState.pos.z + 10.5);
@@ -490,6 +551,21 @@
       hudCollisions.textContent = robotState.collisions;
       hudProgress.textContent = `${Math.abs(robotState.pos.z).toFixed(0)} m`;
       hudElapsed.textContent = `${elapsedTime.toFixed(1)} sn`;
+      const distTraveled = Math.abs(robotState.pos.z);
+      const avgSpd = elapsedTime > 0.1 ? distTraveled / elapsedTime : 0;
+      const colPer100 = distTraveled > 1 ? (robotState.collisions / distTraveled) * 100 : 0;
+      hudAvgSpeed.textContent = `${avgSpd.toFixed(2)} m/s`;
+      hudColRate.textContent = colPer100.toFixed(2);
+
+      if (wsConnected && ws.readyState === WebSocket.OPEN) {
+        badgeDot.style.background = '#22c55e';
+        badgeDot.style.boxShadow = '0 0 8px #22c55e';
+        badgeText.textContent = 'PPO + APF Canlı';
+      } else {
+        badgeDot.style.background = '#fbbf24';
+        badgeDot.style.boxShadow = '0 0 8px #fbbf24';
+        badgeText.textContent = 'APF Fallback';
+      }
 
       renderer.render(scene, camera);
     }
