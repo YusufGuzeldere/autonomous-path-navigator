@@ -6,25 +6,34 @@
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: system-ui, sans-serif; }
     #hud {
-      position: fixed; top: 16px; left: 16px;
-      background: rgba(15, 23, 42, 0.85); color: #e2e8f0;
-      padding: 14px 18px; border-radius: 10px;
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      padding: 10px 14px;
+      border-radius: 10px;
       border: 1px solid rgba(56, 189, 248, 0.35);
-      min-width: 220px; backdrop-filter: blur(6px);
+      min-width: 190px;
+      backdrop-filter: blur(6px);
     }
-    #hud h3 { margin: 0 0 8px 0; font-size: 14px; color: #38bdf8; letter-spacing: 0.5px; }
-    .row { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
+    #hud h3 { margin: 0 0 6px 0; font-size: 13px; color: #38bdf8; letter-spacing: 0.4px; text-align: center; }
+    .row { display: flex; justify-content: space-between; font-size: 12px; margin: 2px 0; }
     .val { font-weight: 600; color: #f8fafc; }
     #status { color: #22d3ee; }
 
     #badge {
-      position: fixed; top: 16px; right: 16px;
+      position: fixed;
+      top: 16px;
+      left: calc(50% + 120px);
       background: rgba(15, 23, 42, 0.85); color: #e2e8f0;
       padding: 8px 14px; border-radius: 999px;
       border: 1px solid rgba(56, 189, 248, 0.35);
       font-size: 12px; font-weight: 600;
       display: flex; align-items: center; gap: 8px;
       backdrop-filter: blur(6px);
+      white-space: nowrap;
     }
     #badge-dot {
       width: 8px; height: 8px; border-radius: 50%;
