@@ -332,10 +332,21 @@
         }
       }
 
-      const wallMargin = roadWidth / 2 - 1.8;
-      if (pos.x > wallMargin) fx -= (pos.x - wallMargin) * 12;
-      if (pos.x < -wallMargin) fx += (-wallMargin - pos.x) * 12;
-      if (fz > -0.4) fz = -0.4;
+      // Güçlendirilmiş duvar koridoru + köşeye sıkışma önleyici
+    const wallMargin = roadWidth / 2 - 2.2;
+    if (pos.x > wallMargin) {
+      const pen = pos.x - wallMargin;
+      fx -= pen * 22 + pen * pen * 10;
+    }
+    if (pos.x < -wallMargin) {
+      const pen = -wallMargin - pos.x;
+      fx += pen * 22 + pen * pen * 10;
+    }
+    // Yaya tarafından duvara itilirse merkeze doğru zorla kurtar
+    if (Math.abs(pos.x) > roadWidth / 2 - 1.5 && nearCount > 0) {
+      fx += (pos.x > 0 ? -1 : 1) * 14;
+    }
+    if (fz > -0.6) fz = -0.6;
 
       return { fx, fz, nearCount, danger };
     }
