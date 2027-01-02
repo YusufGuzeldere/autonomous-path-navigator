@@ -57,26 +57,43 @@ def compute_apf(rx, rz, people, road_width, tram=None):
         fz = max(fz, -0.15)
         danger = True
 
-    # 2. Ortadan gelen tramvaydan kaçınma (Fren destekli keskin çıkış)
+    # 2. Ortadan gelen tramvaydan kaçınma (Akıllı taraf seçimi + mesafeye göre öncelik)
     if tram and tram.get("active"):
         tram_z = tram["z"]
         tram_len = tram.get("length", 9.0)
         dist_z = abs(rz - tram_z)
-        z_range = tram_len / 2.0 + 16.0
-        safe_x = 1.85
+        z_range = tram_len / 2.0 + 18.0
+        safe_x = 1.90
         outer_x = 2.65
 
         if dist_z < z_range and abs(rx) < outer_x:
-            escape_dir = 1.0 if rx >= 0.0 else -1.0
+            # Sağda ve solda tramvay hizasındaki yaya yoğunluğunu ölç
+            left_cost = 0.0
+            right_cost = 0.0
+            for p in people:
+                if abs(p["z"] - rz) < 10.0:
+                    if p["x"] < 0:
+                        left_cost += 1.0 / (abs(p["x"] - rx) + 1.0)
+                    else:
+                        right_cost += 1.0 / (abs(p["x"] - rx) + 1.0)
+
+            # Robot tam merkeze yakınsa boş olan tarafa karar ver; zaten kenardaysa oradan devam et
+            if abs(rx) < 0.7:
+                escape_dir = -1.0 if left_cost < right_cost else 1.0
+            else:
+                escape_dir = 1.0 if rx >= 0.0 else -1.0
+
             if abs(rx) < safe_x:
-                # Rayların üzerindeyken kenara çık ama yaya itmesini ezme
-                fx += escape_dir * 26.0
-                if dist_z < tram_len / 2.0 + 10.0:
-                    fz = max(fz, -0.35)
+                # Tramvay çok yaklaştıysa (fren + sert kaçış), uzaktaysa yaya itmesini ezmeden yumuşak çıkış
+                if dist_z < tram_len / 2.0 + 8.0:
+                    fx = escape_dir * max(abs(fx), 30.0)
+                    fz = max(fz, -0.30)
+                else:
+                    fx += escape_dir * 24.0
                 danger = True
             else:
                 fade = (outer_x - abs(rx)) / (outer_x - safe_x)
-                fx += escape_dir * (22.0 * fade)
+                fx += escape_dir * (20.0 * fade)
 
     # 3. Duvar itmesi (env.py ve index.html ile eşitlenmiş)
     wall_margin = half_width - 2.2
