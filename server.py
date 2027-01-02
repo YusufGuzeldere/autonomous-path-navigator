@@ -57,23 +57,24 @@ def compute_apf(rx, rz, people, road_width, tram=None):
         fz = max(fz, -0.15)
         danger = True
 
-    # 2. Ortadan gelen tramvaydan kaçınma (APF güvenlik katmanı)
+    # 2. Ortadan gelen tramvaydan kaçınma (Fren destekli keskin çıkış)
     if tram and tram.get("active"):
         tram_z = tram["z"]
         tram_len = tram.get("length", 9.0)
         dist_z = abs(rz - tram_z)
-        z_range = tram_len / 2.0 + 13.0
-        safe_x = 1.9    # Tramvay gövdesi + güvenlik payı
-        outer_x = 3.4   # Yumuşak sönümleme sınırı
+        z_range = tram_len / 2.0 + 16.0
+        safe_x = 1.85
+        outer_x = 2.65
 
         if dist_z < z_range and abs(rx) < outer_x:
             escape_dir = 1.0 if rx >= 0.0 else -1.0
             if abs(rx) < safe_x:
-                # Tehlike bölgesindeyse tereddütsüz güçlü itme
-                fx += escape_dir * 22.0
+                # Rayların üzerindeyken kenara çık ama yaya itmesini ezme
+                fx += escape_dir * 26.0
+                if dist_z < tram_len / 2.0 + 10.0:
+                    fz = max(fz, -0.35)
                 danger = True
             else:
-                # Güvenli alana çıktıysa sıfıra doğru yumuşak iniş (salınım yapmaz)
                 fade = (outer_x - abs(rx)) / (outer_x - safe_x)
                 fx += escape_dir * (22.0 * fade)
 

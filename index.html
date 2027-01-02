@@ -316,18 +316,18 @@
       if (tramState.active) {
         const tz = tramState.z + tramState.speed * dtSim;
         const distZ = Math.abs(pos.z - tz);
-        const zRange = tramLength / 2 + 13.0;
-        const safeX = 1.9;
-        const outerX = 3.4;
+        const zRange = tramLength / 2 + 15.0;
+        const safeX = 1.85;
+        const outerX = 2.65;
 
         if (distZ < zRange && Math.abs(pos.x) < outerX) {
           const dir = pos.x >= 0 ? 1 : -1;
           if (Math.abs(pos.x) < safeX) {
-            fx += dir * 22.0;
+            fx += dir * 24.0;
             danger = true;
           } else {
             const fade = (outerX - Math.abs(pos.x)) / (outerX - safeX);
-            fx += dir * (22.0 * fade);
+            fx += dir * (24.0 * fade);
           }
         }
       }
