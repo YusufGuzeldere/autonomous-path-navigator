@@ -1,5 +1,12 @@
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .env
+.venv/
+venv/
 .vscode/
-ppo_navigator.zip
+.DS_Store
+*.log
+
+# Eski modelleri tuttuğumuz klasör
+modeller/

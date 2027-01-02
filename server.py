@@ -10,6 +10,7 @@ MAX_SPEED = 3.0
 RESIDUAL_SCALE = 1.0
 K_NEAREST = 8
 
+last_tram_dir = None
 
 def compute_apf(rx, rz, people, road_width, tram=None):
     half_width = road_width / 2.0
@@ -57,7 +58,26 @@ def compute_apf(rx, rz, people, road_width, tram=None):
         fz = max(fz, -0.15)
         danger = True
 
-    # 2. Ortadan gelen tramvaydan kaçınma (Akıllı taraf seçimi + mesafeye göre öncelik)
+    # Çok yakında (0.95 m içinde) yaya varsa ileri hızı kesip çarpışmayı önle
+    if closest_dist < 0.95:
+        fz = max(fz, -0.15)
+        danger = True
+
+    # Dar aralık (iki kişi arası) kontrolü:
+    # Sadece iki yaya yakındayken VE yanal kuvvet sıfırlanmışken (tam ortadayken) devreye girer
+    if closest_dist < 1.85 and abs(fx) < 2.2:
+        left_density = sum(1 for p in people if abs(p["z"] - rz) < 6.0 and p["x"] < rx)
+        right_density = sum(1 for p in people if abs(p["z"] - rz) < 6.0 and p["x"] > rx)
+
+        # Bir taraf belirgin şekilde boşsa oraya yönel; değilse hızı düşürüp kontrollü sıyrıl
+        if abs(left_density - right_density) >= 2:
+            fx += -7.5 if left_density < right_density else 7.5
+        else:
+            fz = max(fz, -0.55)
+            danger = True
+
+    # 2. Ortadan gelen tramvaydan kaçınma (Yön kilitli + mesafeye göre öncelik)
+    global last_tram_dir
     if tram and tram.get("active"):
         tram_z = tram["z"]
         tram_len = tram.get("length", 9.0)
@@ -67,24 +87,17 @@ def compute_apf(rx, rz, people, road_width, tram=None):
         outer_x = 2.65
 
         if dist_z < z_range and abs(rx) < outer_x:
-            # Sağda ve solda tramvay hizasındaki yaya yoğunluğunu ölç
-            left_cost = 0.0
-            right_cost = 0.0
-            for p in people:
-                if abs(p["z"] - rz) < 10.0:
-                    if p["x"] < 0:
-                        left_cost += 1.0 / (abs(p["x"] - rx) + 1.0)
-                    else:
-                        right_cost += 1.0 / (abs(p["x"] - rx) + 1.0)
+            # Yön henüz seçilmediyse bir kere karar ver ve kilitle
+            if last_tram_dir is None:
+                left_cost = sum(1.0 / (abs(p["x"] - rx) + 1.0) for p in people if abs(p["z"] - rz) < 10.0 and p["x"] < 0)
+                right_cost = sum(1.0 / (abs(p["x"] - rx) + 1.0) for p in people if abs(p["z"] - rz) < 10.0 and p["x"] >= 0)
+                if abs(rx) < 0.7:
+                    last_tram_dir = -1.0 if left_cost < right_cost else 1.0
+                else:
+                    last_tram_dir = 1.0 if rx >= 0.0 else -1.0
 
-            # Robot tam merkeze yakınsa boş olan tarafa karar ver; zaten kenardaysa oradan devam et
-            if abs(rx) < 0.7:
-                escape_dir = -1.0 if left_cost < right_cost else 1.0
-            else:
-                escape_dir = 1.0 if rx >= 0.0 else -1.0
-
+            escape_dir = last_tram_dir
             if abs(rx) < safe_x:
-                # Tramvay çok yaklaştıysa (fren + sert kaçış), uzaktaysa yaya itmesini ezmeden yumuşak çıkış
                 if dist_z < tram_len / 2.0 + 8.0:
                     fx = escape_dir * max(abs(fx), 30.0)
                     fz = max(fz, -0.30)
@@ -94,6 +107,10 @@ def compute_apf(rx, rz, people, road_width, tram=None):
             else:
                 fade = (outer_x - abs(rx)) / (outer_x - safe_x)
                 fx += escape_dir * (20.0 * fade)
+        else:
+            last_tram_dir = None
+    else:
+        last_tram_dir = None
 
     # 3. Duvar itmesi (env.py ve index.html ile eşitlenmiş)
     wall_margin = half_width - 2.2
